@@ -19,6 +19,7 @@ class LibraryItem {
     required this.createdAt,
     required this.tracks,
     required this.extracted,
+    this.remoteHasSource,
   });
 
   final String id;
@@ -33,6 +34,9 @@ class LibraryItem {
 
   /// Track number -> file names relative to the item folder.
   final Map<int, List<String>> extracted;
+
+  /// Only for items listed by another device: whether it still has the MKV.
+  final bool? remoteHasSource;
 
   bool get hasSource => File(sourcePath).existsSync();
 
@@ -61,6 +65,7 @@ class LibraryItem {
         extracted: ((j['extracted'] as Map?) ?? const {}).map(
           (k, v) => MapEntry(int.parse(k as String), (v as List).cast<String>()),
         ),
+        remoteHasSource: j['hasSource'] as bool?,
       );
 }
 
@@ -97,6 +102,11 @@ class Library {
     }
     final root = Directory('${docs.path}${Platform.pathSeparator}LVS'
         '${Platform.pathSeparator}library');
+    return openAt(root);
+  }
+
+  /// Opens a library stored in [root] (also used by tests).
+  static Future<Library> openAt(Directory root) async {
     await root.create(recursive: true);
     final lib = Library._(root);
     await lib.reload();
@@ -109,6 +119,7 @@ class Library {
     items.clear();
     await for (final e in root.list()) {
       if (e is! Directory) continue;
+      if (e.path.endsWith('.part')) continue; // unfinished download
       final f = File('${e.path}${Platform.pathSeparator}item.json');
       if (!await f.exists()) continue;
       try {
@@ -189,6 +200,91 @@ class Library {
     } catch (_) {
       if (await dir.exists()) await dir.delete(recursive: true);
       rethrow;
+    }
+  }
+
+  /// Copies an item from another device into this library: the MKV and all
+  /// extracted tracks. [urlFor] gives the download URL of a remote file
+  /// (`null` index = the original MKV).
+  Future<LibraryItem> download({
+    required LibraryItem remote,
+    required String Function(int? track, int index) urlFor,
+    void Function(int done, int total)? onProgress,
+    CancelToken? cancel,
+  }) async {
+    if (byId(remote.id) != null) return byId(remote.id)!;
+    final dir = Directory(itemDir(remote.id));
+    final tmp = Directory('${dir.path}.part');
+    if (await tmp.exists()) await tmp.delete(recursive: true);
+    await tmp.create(recursive: true);
+    final sep = Platform.pathSeparator;
+    final mkvName = '${_safeName(remote.title)}.mkv';
+
+    // (url, file name) pairs
+    final files = <(String, String)>[
+      if (remote.remoteHasSource ?? true) (urlFor(null, 0), mkvName),
+      for (final e in remote.extracted.entries)
+        for (final (i, name) in e.value.indexed)
+          if (!name.contains('/') && !name.contains('\\') && !name.contains('..'))
+            (urlFor(e.key, i), name),
+    ];
+
+    final http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    cancel?.onCancel(() => http.close(force: true));
+    try {
+      // Total size for the progress bar (HEAD is cheap).
+      var total = 0;
+      for (final (url, _) in files) {
+        try {
+          final r = await (await http.headUrl(Uri.parse(url))).close();
+          await r.drain<void>();
+          if (r.contentLength > 0) total += r.contentLength;
+        } catch (_) {}
+      }
+      var done = 0;
+      for (final (url, name) in files) {
+        if (cancel?.isCancelled ?? false) throw ExtractionCancelled();
+        final req = await http.getUrl(Uri.parse(url));
+        final res = await req.close();
+        if (res.statusCode != 200) {
+          await res.drain<void>();
+          throw HttpException('HTTP ${res.statusCode} ($name)');
+        }
+        final sink = File('${tmp.path}$sep$name').openWrite();
+        try {
+          await for (final chunk in res) {
+            sink.add(chunk);
+            done += chunk.length;
+            onProgress?.call(done, total);
+          }
+        } finally {
+          await sink.close();
+        }
+      }
+      if (cancel?.isCancelled ?? false) throw ExtractionCancelled();
+      final hasMkv = File('${tmp.path}$sep$mkvName').existsSync();
+      final item = LibraryItem(
+        id: remote.id,
+        title: remote.title,
+        sourcePath: hasMkv ? '${dir.path}$sep$mkvName' : '',
+        sourceSize: remote.sourceSize,
+        durationMs: remote.durationMs,
+        createdAt: DateTime.now(),
+        tracks: remote.tracks,
+        extracted: remote.extracted,
+      );
+      await File('${tmp.path}${sep}item.json').writeAsString(jsonEncode(item.toJson()));
+      if (await dir.exists()) await dir.delete(recursive: true);
+      await tmp.rename(dir.path);
+      items.insert(0, item);
+      _changes.add(null);
+      return item;
+    } catch (e) {
+      if (await tmp.exists()) await tmp.delete(recursive: true);
+      if (cancel?.isCancelled ?? false) throw ExtractionCancelled();
+      rethrow;
+    } finally {
+      http.close(force: true);
     }
   }
 
