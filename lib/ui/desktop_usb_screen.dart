@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../app_state.dart';
 import '../core/account.dart';
@@ -43,6 +44,17 @@ class _DesktopUsbScreenState extends State<DesktopUsbScreen> {
   void dispose() {
     _poll?.cancel();
     super.dispose();
+  }
+
+  Future<void> _recheckTools() async {
+    await _bridge.locateTools();
+    if (!mounted) return;
+    setState(() {});
+    await _scan();
+    if (mounted) {
+      final t = _bridge.tools;
+      showSnack(context, t.adb != null || t.idevice != null ? 'הרכיבים נמצאו' : 'עדיין לא נמצאו רכיבים');
+    }
   }
 
   Future<void> _scan({bool silent = false}) async {
@@ -96,7 +108,7 @@ class _DesktopUsbScreenState extends State<DesktopUsbScreen> {
         actions: [
           IconButton(
             tooltip: 'חפש שוב',
-            onPressed: _scanning ? null : () => _scan(),
+            onPressed: _scanning ? null : _recheckTools,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -147,22 +159,51 @@ class _DesktopUsbScreenState extends State<DesktopUsbScreen> {
                 ok: tools.adb != null,
                 title: 'Android – ADB',
                 okText: tools.adb ?? '',
-                help: 'התקן את Android Platform-Tools (adb) והפעל בטלפון '
-                    '"אפשרויות מפתח ← ניפוי באגים ב-USB".',
-                url: 'https://developer.android.com/tools/releases/platform-tools',
+                help: 'לחץ "התקן" – ההורדה תיפתח בדפדפן. חלץ את קובץ ה-ZIP לתיקיית tools '
+                    'של LVS ולחץ "בדוק שוב". בטלפון: הגדרות ← אפשרויות מפתח ← "ניפוי באגים ב-USB".',
+                installs: [
+                  _Install('התקן ADB', _adbUrl),
+                ],
+                onRecheck: _recheckTools,
               ),
               _ToolTile(
                 ok: tools.idevice != null,
                 title: 'iPhone – libimobiledevice (iproxy)',
                 okText: tools.idevice ?? '',
-                help: Platform.isMacOS
-                    ? 'התקן: brew install libimobiledevice'
-                    : Platform.isWindows
-                        ? 'התקן את Apple Devices (או iTunes) ואת libimobiledevice ל-Windows, '
-                            'או שים את iproxy.exe ו-idevice_id.exe בתיקייה tools ליד LVS.'
-                        : 'התקן: sudo apt install libimobiledevice-utils usbmuxd',
-                url: 'https://libimobiledevice.org',
+                help: Platform.isWindows
+                    ? '1. התקן את Apple Devices.\n'
+                        '2. הורד את libimobiledevice ל-Windows (קובץ ZIP), חלץ לתיקיית tools '
+                        'של LVS ולחץ "בדוק שוב".'
+                    : Platform.isMacOS
+                        ? 'בטרמינל: brew install libimobiledevice  ואז "בדוק שוב".'
+                        : 'בטרמינל: sudo apt install libimobiledevice-utils usbmuxd  ואז "בדוק שוב".',
+                installs: [
+                  if (Platform.isWindows) ...const [
+                    _Install('התקן Apple Devices', 'https://apps.microsoft.com/detail/9np83lwlpz9k'),
+                    _Install('הורד libimobiledevice',
+                        'https://github.com/libimobiledevice-win32/imobiledevice-net/releases/latest'),
+                  ] else if (Platform.isMacOS)
+                    const _Install('הוראות התקנה', 'https://formulae.brew.sh/formula/libimobiledevice')
+                  else
+                    const _Install('הוראות התקנה', 'https://libimobiledevice.org'),
+                ],
+                onRecheck: _recheckTools,
               ),
+              if (tools.adb == null || tools.idevice == null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 72, top: 4),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: () async {
+                        await Directory(UsbBridge.toolsDir).create(recursive: true);
+                        await revealInFileManager(UsbBridge.toolsDir);
+                      },
+                      icon: const Icon(Icons.folder_open),
+                      label: const Text('פתח את תיקיית tools'),
+                    ),
+                  ),
+                ),
               const SizedBox(height: 16),
               Text(
                 'אין אפשרות לחבר בכבל? במסך "חשבון" אפשר להציג ברקוד חשבון '
@@ -174,23 +215,65 @@ class _DesktopUsbScreenState extends State<DesktopUsbScreen> {
   }
 }
 
+class _Install {
+  const _Install(this.label, this.url);
+  final String label;
+  final String url;
+}
+
+String get _adbUrl {
+  const base = 'https://dl.google.com/android/repository/platform-tools-latest';
+  if (Platform.isWindows) return '$base-windows.zip';
+  if (Platform.isMacOS) return '$base-darwin.zip';
+  return '$base-linux.zip';
+}
+
 class _ToolTile extends StatelessWidget {
   const _ToolTile({
     required this.ok,
     required this.title,
     required this.okText,
     required this.help,
-    required this.url,
+    required this.installs,
+    required this.onRecheck,
   });
   final bool ok;
-  final String title, okText, help, url;
+  final String title, okText, help;
+  final List<_Install> installs;
+  final VoidCallback onRecheck;
+
+  Future<void> _open(BuildContext context, String url) async {
+    final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) showSnack(context, 'לא ניתן לפתוח את הדפדפן: $url');
+  }
 
   @override
   Widget build(BuildContext context) => ListTile(
         leading: Icon(ok ? Icons.check_circle : Icons.error_outline,
             color: ok ? Colors.green : Colors.orange),
         title: Text(title),
-        subtitle: SelectableText(ok ? okText : '$help\n$url'),
+        subtitle: ok
+            ? Text(ltr(okText))
+            : Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(help),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final i in installs)
+                      FilledButton.icon(
+                        onPressed: () => _open(context, i.url),
+                        icon: const Icon(Icons.download),
+                        label: Text(i.label),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: onRecheck,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('בדוק שוב'),
+                    ),
+                  ]),
+                ]),
+              ),
       );
 }
 

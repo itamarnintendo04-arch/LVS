@@ -286,21 +286,12 @@ class LocalItemScreen extends StatelessWidget {
   String _path(String name) => '${_lib.itemDir(item.id)}${Platform.pathSeparator}$name';
 
   void _play(BuildContext context) {
-    final subs = <SubtitleOption>[
-      for (final t in item.tracks)
-        if (t.isTextSubtitle && item.extracted[t.number] != null)
-          SubtitleOption(
-            t.description,
-            () => File(_path(item.extracted[t.number]!.first)).readAsString(),
-          ),
-    ];
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => PlayerScreen(
           title: item.title,
           videoUri: Uri.file(item.sourcePath),
-          subtitles: subs,
         ),
       ),
     );
@@ -353,7 +344,7 @@ class LocalItemScreen extends StatelessWidget {
             if (item.durationMs != null) formatDuration(item.durationMs),
           ])),
           subtitle: Text(ltr(item.sourcePath), maxLines: 2, overflow: TextOverflow.ellipsis),
-          trailing: item.hasSource && canPlayMkv
+          trailing: item.hasSource
               ? FilledButton.icon(
                   onPressed: () => _play(context),
                   icon: const Icon(Icons.play_arrow),

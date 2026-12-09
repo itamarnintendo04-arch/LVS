@@ -257,21 +257,13 @@ class RemoteItemScreen extends StatelessWidget {
   final bool tv;
 
   void _play(BuildContext context) {
-    final subs = <SubtitleOption>[
-      for (final t in item.tracks)
-        if (t.isTextSubtitle && item.extracted[t.number] != null)
-          SubtitleOption(
-            t.description,
-            () => client.fetchText(client.trackUrl(library.baseUrl, item, t.number)),
-          ),
-    ];
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => PlayerScreen(
           title: item.title,
           videoUri: Uri.parse(client.sourceUrl(library.baseUrl, item)),
-          subtitles: subs,
+          allowExternalSubtitles: !tv,
         ),
       ),
     );
@@ -284,8 +276,7 @@ class RemoteItemScreen extends StatelessWidget {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Text('ב-${library.device.name}', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 16),
-        if (canPlayMkv)
-          Align(
+        Align(
             alignment: AlignmentDirectional.centerStart,
             child: FilledButton.icon(
               autofocus: true,

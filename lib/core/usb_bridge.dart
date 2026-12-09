@@ -85,10 +85,28 @@ class UsbBridge {
         if (Platform.isWindows) 'C:\\libimobiledevice\\$tool.exe',
       ];
 
-  /// `<app folder>/tools/<name>` lets users drop the tools next to LVS.
-  String _beside(String name) {
+  /// Folder next to the LVS executable where users can unzip the tools.
+  static String get toolsDir {
     final dir = File(Platform.resolvedExecutable).parent.path;
-    return '$dir${Platform.pathSeparator}tools${Platform.pathSeparator}$name$_exe';
+    return '$dir${Platform.pathSeparator}tools';
+  }
+
+  /// `<app>/tools/<name>` or one level deeper (e.g. tools/platform-tools/adb
+  /// after unzipping the official download there).
+  String _beside(String name) {
+    final exe = '$name$_exe';
+    final sep = Platform.pathSeparator;
+    final direct = '$toolsDir$sep$exe';
+    if (File(direct).existsSync()) return direct;
+    try {
+      for (final e in Directory(toolsDir).listSync()) {
+        if (e is Directory) {
+          final f = '${e.path}$sep$exe';
+          if (File(f).existsSync()) return f;
+        }
+      }
+    } catch (_) {}
+    return direct;
   }
 
   Future<String?> _find(String name, List<String> candidates) async {

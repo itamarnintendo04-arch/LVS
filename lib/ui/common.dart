@@ -5,9 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../core/account.dart';
 import '../core/mkv.dart';
 
-/// MKV playback uses ExoPlayer, i.e. Android phones and Android TV.
-bool get canPlayMkv => Platform.isAndroid;
-
 /// Joins mixed Hebrew/Latin/number fragments without bidi reordering.
 String bidiJoin(Iterable<String> parts, [String sep = ' · ']) =>
     parts.where((p) => p.isNotEmpty).map((p) => '\u2068$p\u2069').join(sep);

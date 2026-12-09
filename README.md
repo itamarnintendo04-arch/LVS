@@ -38,6 +38,7 @@ Copy `LVS-AndroidTV.apk` to the TV (for example with the *Send Files to TV* app 
 2. **Phone** – open LVS, connect it to the computer with a cable, and on the computer go to "Phone over USB" → "Sync". Approve on the phone.
    - Android: enable *USB debugging* under Developer options, and install [Platform-Tools (adb)](https://developer.android.com/tools/releases/platform-tools) on the computer.
    - iPhone: requires Apple Devices / iTunes on Windows (macOS works as is) and [libimobiledevice](https://libimobiledevice.org) (`iproxy`, `idevice_id`). On macOS: `brew install libimobiledevice`. You can also put the files in a `tools` folder next to LVS.
+   - Missing components? On the computer's "Phone over USB" screen there's an **Install** button that opens the download in the browser, a button to open the `tools` folder (extract the ZIP there), and **Check again**.
    - No cable? On the computer's "Account" screen there is an "account QR code" you can scan from the phone.
 3. **TV** – open LVS TV. A QR code appears. On the phone: "Connect TV" → scan. Done.
 4. Upload MKV files on the computer or the phone. On the TV, pick a movie → play, then choose audio and subtitles from the menu.
@@ -75,7 +76,14 @@ flutter run -d <iphone>                # iPhone
 ### Signing the Android app (optional)
 Without signing, the APKs are signed with a temporary debug key (fine for installation, but an update may require uninstalling first). For a fixed key, add these secrets to the repository: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 
+## Player
+The built-in player (mpv via `media_kit`) plays MKV on **every** device: computer, iPhone, Android and TV.
+- **Audio** button: switch between the audio tracks in the file.
+- **Subtitles** button: choose a subtitle track from the file, or upload an external file (`.srt` / `.ass` / `.vtt`). On the TV you can only choose from the existing tracks.
+- TV remote: center = play/pause, left/right = 10 seconds, up/down = show the controls.
+
+On Linux, playback needs libmpv: `sudo apt install libmpv2`.
+
 ## Known limitations
-- Playing MKV inside the app works on Android and Android TV (ExoPlayer). On iPhone and the computer, the app extracts and shares; watching happens on the TV (or in an external player such as VLC).
 - The computer/phone must keep LVS open for the TV to see its library.
 - On iPhone, local-network discovery may be limited; the TV connects using the addresses saved during pairing.
